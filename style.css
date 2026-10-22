@@ -1,0 +1,75 @@
+/* =====================================================================
+   style.css : l'apparence de la page (couleurs, tailles, espacements)
+   ===================================================================== */
+
+/* ----- Couleurs : modifiez-les ici, elles changent partout ----- */
+:root {
+  --fond: #f7f8fa;      /* fond de la page */
+  --texte: #1f2933;     /* couleur du texte */
+  --gris: #6b7785;      /* texte secondaire */
+  --ligne: #e2e6ea;     /* traits de séparation */
+  --blanc: #fff;
+  --temperature: #e07a3a;
+  --humidite: #2f7fb5;
+  --co2: #3f9b6b;
+  --luminosite: #d4a017;
+}
+
+/* ----- Réglages généraux ----- */
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 70px; }   /* défilement doux vers les sections */
+body { margin: 0; font: 16px/1.6 system-ui, sans-serif; background: var(--fond); color: var(--texte); }
+a { color: inherit; }
+
+/* ----- Barre du haut (reste visible quand on descend) ----- */
+header {
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding: 14px 24px; background: var(--blanc); border-bottom: 1px solid var(--ligne);
+  position: sticky; top: 0; z-index: 1;
+}
+.logo { font-weight: 700; text-decoration: none; }
+nav a { margin-left: 16px; text-decoration: none; color: var(--gris); }
+nav a:hover { color: var(--texte); }
+
+/* ----- Contenu principal ----- */
+main { max-width: 800px; margin: 0 auto; padding: 0 24px; }
+section { padding: 56px 0; border-bottom: 1px solid var(--ligne); }
+section:last-child { border-bottom: 0; }
+h1 { font-size: 2rem; margin: 0 0 12px; line-height: 1.2; }
+h2 { margin: 0 0 8px; }
+small, .info { color: var(--gris); }
+
+/* ----- Les 4 cartes de résumé en haut ----- */
+.resume { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 24px; }
+.resume a { background: var(--blanc); border: 1px solid var(--ligne); border-radius: 10px; padding: 14px; text-decoration: none; }
+.resume b { display: block; font-size: 1.6rem; }
+.resume span { color: var(--gris); font-size: .9rem; }
+
+/* ----- Une section par grandeur : chacune a sa couleur ----- */
+.mesure { --c: var(--texte); }
+#temperature { --c: var(--temperature); }
+#humidite    { --c: var(--humidite); }
+#co2         { --c: var(--co2); }
+#luminosite  { --c: var(--luminosite); }
+
+.valeur { font-size: 3.5rem; font-weight: 800; line-height: 1.1; color: var(--c); }   /* le grand chiffre */
+.valeur small { font-size: 1.2rem; font-weight: 400; margin-left: 6px; }
+.stats { display: flex; gap: 20px; color: var(--gris); font-size: .9rem; margin: 4px 0 16px; }
+.courbe { background: var(--blanc); border: 1px solid var(--ligne); border-radius: 10px; padding: 8px; }
+.courbe svg { width: 100%; height: 140px; display: block; color: var(--c); }   /* la courbe prend la couleur de sa section */
+
+/* ----- Liste du contexte (personnes, fenêtre, porte...) ----- */
+.contexte { list-style: none; padding: 0; margin: 0; }
+.contexte li { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--ligne); }
+
+/* ----- Bas de page ----- */
+footer { text-align: center; padding: 24px; color: var(--gris); font-size: .9rem; }
+
+/* ----- Choix de la salle et boutons de période ----- */
+.periode { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+.periode a { padding: 4px 12px; border: 1px solid var(--ligne); border-radius: 8px; text-decoration: none; background: var(--blanc); font-size: .9rem; }
+.periode a.actif { background: var(--texte); color: var(--blanc); border-color: var(--texte); }   /* période choisie */
+
+/* ----- Cas particuliers ----- */
+.alerte { color: #c8412f; font-weight: 600; }   /* CO₂ trop élevé : rouge */
+.vide { color: var(--gris); padding: 24px; text-align: center; background: var(--blanc); border: 1px dashed var(--ligne); border-radius: 10px; }   /* "aucune mesure" */
