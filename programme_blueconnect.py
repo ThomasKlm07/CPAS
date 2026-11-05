@@ -29,7 +29,7 @@ FICHIER_TAMPON = "tampon.jsonl"      # fichier où sont gardées les mesures non
 INTERVALLE_MINUTES = 5       # envoi automatique toutes les X minutes (changez ce nombre)
 VERIF_TAMPON_SECONDES = 10   # toutes les X secondes, on vérifie si on peut renvoyer le fichier tampon
  
-# Salles proposées à l'écran (un appui sur le bouton passe à la suivante).
+# Salles proposées dans la fenêtre de choix (8 salles maximum pour que tout reste visible).
 # Ces noms doivent exister dans la table eco3_zone de la base.
 SALLES = ["A203", "C108", "C203", "C119"]
  
@@ -168,65 +168,123 @@ def surveiller_tampon():
                               + (f", {reste} en attente" if reste else "")))
  
 # ====================== 4) ÉCRAN TACTILE ======================
-FOND = '#F653A6'
-POLICE = ('David', 16)
-GROS = ('David', 20, 'bold')
+# Couleurs et polices (modifiez-les ici, elles changent partout)
+FOND   = '#F653A6'    # fond rose de la fenêtre
+BLANC  = '#FFFFFF'    # fond des briques
+BORD   = '#C73A85'    # bord des briques
+TEXTE  = '#1f2933'    # texte
+GRIS   = '#6b7785'    # titres des briques
+BOUTON = '#EEF0F3'    # fond des boutons
+VERT   = '#2e9e5b'    # bouton ENVOYER
+POLICE = ('David', 14, 'bold')
+GROS   = ('David', 18, 'bold')
  
 fenetre = Tk()
-fenetre.geometry("800x480")
+fenetre.geometry("800x480")        # taille de l'écran du boîtier
+fenetre.resizable(False, False)
 fenetre.title("Blue Connect")
 fenetre.configure(bg=FOND)
 # fenetre.attributes('-fullscreen', True)   # à activer pour l'écran tactile du boîtier
  
+def brique(parent, titre):
+    """Fabrique une 'brique' : un cadre blanc avec un bord et un titre, qui contient un groupe d'informations.
+    Renvoie la zone intérieure où l'on place ensuite les éléments."""
+    cadre = Frame(parent, bg=BLANC, highlightbackground=BORD, highlightthickness=2)
+    Label(cadre, text=titre.upper(), font=('David', 11, 'bold'), bg=BLANC, fg=GRIS).pack(anchor="w", padx=10, pady=(6, 0))
+    interieur = Frame(cadre, bg=BLANC)
+    interieur.pack(fill=BOTH, expand=True, padx=10, pady=(2, 8))
+    return cadre, interieur
+ 
+def bouton(parent, **options):
+    """Fabrique un bouton à l'aspect uniforme."""
+    return Button(parent, bg=BOUTON, activebackground='#dde1e6', fg=TEXTE, relief=FLAT, bd=0, **options)
+ 
 derniere_mesure = {}      # dernières valeurs lues, utilisées pour l'envoi
  
-# --- Colonne gauche : affichage des mesures ---
-label_tous = Label(fenetre, text='En attente des données...',
-                   font=('David', 18), bg=FOND, justify=LEFT)
-label_tous.grid(row=0, column=0, rowspan=2, padx=10, sticky="nw")
+# La fenêtre est découpée en 2 colonnes (gauche plus étroite) et 2 lignes (briques en haut, barre en bas)
+fenetre.grid_columnconfigure(0, weight=2, uniform="col")
+fenetre.grid_columnconfigure(1, weight=3, uniform="col")
+fenetre.grid_rowconfigure(0, weight=1)
+fenetre.grid_rowconfigure(1, minsize=90)
  
-# --- Colonne droite : le contexte (que des gros boutons, pour l'écran tactile) ---
-cadre = Frame(fenetre, bg=FOND)
-cadre.grid(row=0, column=1, padx=10, pady=5, sticky="ne")
-fenetre.grid_columnconfigure(0, weight=1)
-fenetre.grid_columnconfigure(1, weight=1)
+# ----- Brique 1 (gauche) : les mesures -----
+carte_mesures, zone_mesures = brique(fenetre, "Mesures")
+carte_mesures.grid(row=0, column=0, sticky="nsew", padx=(10, 5), pady=(10, 5))
+label_tous = Label(zone_mesures, text='En attente des données...', font=('David', 17),
+                   bg=BLANC, fg=TEXTE, justify=LEFT, anchor="nw", wraplength=290)
+label_tous.pack(fill=BOTH, expand=True)
  
-indice_salle = [0]
+# ----- Brique 2 (droite) : le contexte (salle, personnes, équipements) -----
+carte_contexte, zone_contexte = brique(fenetre, "Contexte")
+carte_contexte.grid(row=0, column=1, sticky="nsew", padx=(5, 10), pady=(10, 5))
+ 
 var_salle = StringVar(value=SALLES[0])
 var_nb = IntVar(value=0)
 etats = {nom: IntVar(value=0) for nom in ACTIONNEURS}   # numéro de l'état choisi pour chaque équipement
-textes_actionneurs = {}
- 
-def salle_suivante():
-    indice_salle[0] = (indice_salle[0] + 1) % len(SALLES)
-    var_salle.set(SALLES[indice_salle[0]])
+boutons_actionneurs = {}
  
 def changer_nb(delta):
     var_nb.set(max(0, min(300, var_nb.get() + delta)))
  
 def etat_suivant(nom):
+    """Un appui sur un équipement passe à l'état suivant (ex : Fermée -> Ouverte)."""
     etats[nom].set((etats[nom].get() + 1) % len(ACTIONNEURS[nom][1]))
-    textes_actionneurs[nom].set(f"{nom} : {ACTIONNEURS[nom][1][etats[nom].get()]}")
+    boutons_actionneurs[nom].configure(text=f"{nom}\n{ACTIONNEURS[nom][1][etats[nom].get()]}")
  
-# Bouton salle (un appui = salle suivante)
-Button(cadre, textvariable=var_salle, font=GROS, height=1, width=20,
-       command=salle_suivante).grid(row=0, column=0, columnspan=3, pady=3, sticky="ew")
+def choisir_salle(salle, popup):
+    """Appelé quand on touche une salle dans la fenêtre de choix."""
+    var_salle.set(salle)
+    bouton_salle.configure(text=f"Salle {salle}   ▼")
+    popup.destroy()
  
-# Nombre de personnes : -5 / - / +  et  +5
-Button(cadre, text="−5", font=POLICE, width=3, command=lambda: changer_nb(-5)).grid(row=1, column=0, pady=3, sticky="ew")
-Button(cadre, text="−", font=GROS, width=3, command=lambda: changer_nb(-1)).grid(row=1, column=1, pady=3, sticky="ew")
-Button(cadre, text="+", font=GROS, width=3, command=lambda: changer_nb(1)).grid(row=1, column=2, pady=3, sticky="ew")
-Label(cadre, textvariable=var_nb, font=GROS, bg=FOND).grid(row=2, column=0, columnspan=2)
-Label(cadre, text="personne(s)", font=POLICE, bg=FOND).grid(row=2, column=1, columnspan=2)
-Button(cadre, text="+5", font=POLICE, width=3, command=lambda: changer_nb(5)).grid(row=2, column=2, sticky="e")
+def ouvrir_popup_salle():
+    """Ouvre une petite fenêtre au milieu de l'écran pour choisir la salle."""
+    popup = Toplevel(fenetre)
+    popup.title("Choisir la salle")
+    popup.configure(bg=FOND)
+    popup.geometry("440x320+180+80")   # largeur x hauteur + position (centrée sur l'écran 800x480)
+    popup.transient(fenetre)           # reste devant la fenêtre principale
+    popup.grab_set()                   # bloque le reste de l'écran tant qu'elle est ouverte
  
-# Un bouton par équipement : chaque appui passe à l'état suivant
+    Label(popup, text="Choisissez la salle", font=GROS, bg=FOND).pack(pady=(12, 6))
+    grille = Frame(popup, bg=FOND)
+    grille.pack(fill=BOTH, expand=True, padx=15)
+    grille.grid_columnconfigure((0, 1), weight=1, uniform="salle")
+    for i, salle in enumerate(SALLES):
+        actuelle = (salle == var_salle.get())      # la salle déjà choisie est colorée en vert
+        Button(grille, text=salle, font=GROS, relief=FLAT, bd=0,
+               bg=VERT if actuelle else BLANC, fg=BLANC if actuelle else TEXTE,
+               command=lambda s=salle: choisir_salle(s, popup)
+               ).grid(row=i // 2, column=i % 2, sticky="nsew", padx=5, pady=5)
+        grille.grid_rowconfigure(i // 2, weight=1)
+    bouton(popup, text="Annuler", font=POLICE, command=popup.destroy).pack(pady=10, ipadx=20)
+ 
+# Bouton qui ouvre la fenêtre de choix de la salle
+bouton_salle = bouton(zone_contexte, text=f"Salle {SALLES[0]}   ▼", font=GROS, command=ouvrir_popup_salle)
+bouton_salle.pack(fill=X, pady=(0, 6), ipady=4)
+ 
+# Nombre de personnes : -5  -  [valeur]  +  +5   (sur une seule ligne)
+ligne_nb = Frame(zone_contexte, bg=BLANC)
+ligne_nb.pack(fill=X, pady=(0, 6))
+ligne_nb.grid_columnconfigure((0, 1, 2, 3, 4), weight=1, uniform="nb")
+bouton(ligne_nb, text="−5", font=POLICE, command=lambda: changer_nb(-5)).grid(row=0, column=0, sticky="nsew", padx=2, ipady=4)
+bouton(ligne_nb, text="−",  font=GROS,   command=lambda: changer_nb(-1)).grid(row=0, column=1, sticky="nsew", padx=2, ipady=2)
+Label(ligne_nb, textvariable=var_nb, font=GROS, bg=BLANC, fg=TEXTE).grid(row=0, column=2, sticky="nsew")
+bouton(ligne_nb, text="+",  font=GROS,   command=lambda: changer_nb(1)).grid(row=0, column=3, sticky="nsew", padx=2, ipady=2)
+bouton(ligne_nb, text="+5", font=POLICE, command=lambda: changer_nb(5)).grid(row=0, column=4, sticky="nsew", padx=2, ipady=4)
+Label(zone_contexte, text="personne(s) présente(s)", font=('David', 11), bg=BLANC, fg=GRIS).pack(anchor="center")
+ 
+# Équipements : 2 colonnes x 3 lignes, nom + état écrits sur deux lignes dans chaque bouton
+grille_equip = Frame(zone_contexte, bg=BLANC)
+grille_equip.pack(fill=BOTH, expand=True, pady=(4, 0))
+grille_equip.grid_columnconfigure((0, 1), weight=1, uniform="equip")
 for i, nom in enumerate(ACTIONNEURS):
-    textes_actionneurs[nom] = StringVar(value=f"{nom} : {ACTIONNEURS[nom][1][0]}")
-    Button(cadre, textvariable=textes_actionneurs[nom], font=POLICE, height=1,
-           command=lambda n=nom: etat_suivant(n)).grid(row=3 + i, column=0, columnspan=3, pady=2, sticky="ew")
+    boutons_actionneurs[nom] = bouton(grille_equip, text=f"{nom}\n{ACTIONNEURS[nom][1][0]}", font=('David', 12, 'bold'),
+                                      command=lambda n=nom: etat_suivant(n))
+    boutons_actionneurs[nom].grid(row=i // 2, column=i % 2, sticky="nsew", padx=3, pady=3)
+    grille_equip.grid_rowconfigure(i // 2, weight=1)
  
-# --- Bas de l'écran : bouton ENVOYER, message d'état, minuteur, quitter ---
+# ----- Barre du bas : bouton ENVOYER, brique "État", bouton QUITTER -----
 var_statut = StringVar(value="Réglez le contexte puis appuyez sur ENVOYER")
 var_minuteur = StringVar(value="")
  
@@ -261,13 +319,22 @@ def envoyer_mesure(automatique):
 def appui_envoyer():
     envoyer_mesure(automatique=False)
  
-Button(fenetre, text="ENVOYER", font=('David', 24, 'bold'), bg='#2e9e5b', fg='white',
-       height=2, command=appui_envoyer).grid(row=2, column=0, columnspan=2, padx=10, pady=5, sticky="ew")
-Label(fenetre, textvariable=var_statut, font=('David', 13), bg=FOND, wraplength=760).grid(row=3, column=0, columnspan=2)
-Label(fenetre, textvariable=var_minuteur, font=('David', 12), bg=FOND).grid(row=4, column=0, pady=3)
-Button(fenetre, text='QUITTER', font=('David', 12), command=fenetre.destroy).grid(row=4, column=1, pady=3)
+Button(fenetre, text="ENVOYER", font=('David', 22, 'bold'), bg=VERT, fg=BLANC, activebackground='#25804a',
+       relief=FLAT, bd=0, command=appui_envoyer).grid(row=1, column=0, sticky="nsew", padx=(10, 5), pady=(5, 10))
  
-fenetre.grid_rowconfigure(1, weight=1)
+bas_droite = Frame(fenetre, bg=FOND)
+bas_droite.grid(row=1, column=1, sticky="nsew", padx=(5, 10), pady=(5, 10))
+bas_droite.grid_columnconfigure(0, weight=1)
+bas_droite.grid_rowconfigure(0, weight=1)
+ 
+carte_etat, zone_etat = brique(bas_droite, "État")
+carte_etat.grid(row=0, column=0, sticky="nsew")
+Label(zone_etat, textvariable=var_statut, font=('David', 12), bg=BLANC, fg=TEXTE,
+      wraplength=330, justify=LEFT, anchor="w").pack(fill=X)
+Label(zone_etat, textvariable=var_minuteur, font=('David', 11), bg=BLANC, fg=GRIS, anchor="w").pack(fill=X)
+ 
+bouton(bas_droite, text="QUITTER", font=('David', 11, 'bold'),
+       command=fenetre.destroy).grid(row=0, column=1, sticky="ns", padx=(8, 0))
  
 def afficher_messages():
     """Affiche à l'écran les messages envoyés par les programmes d'arrière-plan."""
@@ -288,17 +355,23 @@ def boucle_minuteur():
     var_minuteur.set(f"Prochain envoi auto dans {reste // 60:02d}:{reste % 60:02d}")
     fenetre.after(1000, boucle_minuteur)
  
+def valeur_ou_tirets(v):
+    """Affiche la valeur si c'est un nombre, sinon '--' (capteur pas prêt)."""
+    return v if est_nombre(v) else "--"
+ 
 def boucle_tous():
     """Lit les capteurs et met l'affichage à jour (chaque capteur est lu UNE fois par tour)."""
     temp, hum = read_DHT22()
     eco2, aqi = read_ENS160()
     lux = read_BH1750()
-    label_tous.configure(text=(
-        f"CO2 : {eco2} ppm\n"
-        f"Qualité de l'air : {aqi}/5\n"
-        f"Température : {temp} °C\n"
-        f"Humidité : {hum} %\n"
-        f"Luminosité : {lux} lux"))
+    texte = (f"CO2 : {valeur_ou_tirets(eco2)} ppm\n"
+             f"Qualité de l'air : {valeur_ou_tirets(aqi)}/5\n"
+             f"Température : {valeur_ou_tirets(temp)} °C\n"
+             f"Humidité : {valeur_ou_tirets(hum)} %\n"
+             f"Luminosité : {valeur_ou_tirets(lux)} lux")
+    if not all(est_nombre(v) for v in (eco2, aqi, temp, hum, lux)):
+        texte += "\n\nCapteur(s) en préparation..."
+    label_tous.configure(text=texte)
  
     derniere_mesure.clear()
     derniere_mesure.update({"co2": eco2, "aqi": aqi, "temperature": temp,
@@ -311,4 +384,3 @@ afficher_messages()
 boucle_minuteur()
 boucle_tous()
 fenetre.mainloop()
- 
