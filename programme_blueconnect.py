@@ -4,6 +4,8 @@
 #  Ce que fait le programme :
 #    1. il lit les capteurs toutes les 2 secondes et affiche les valeurs à l'écran ;
 #    2. on règle le "contexte" (salle, nombre de personnes, fenêtre ouverte ou non...) avec les boutons ;
+#       la salle se choisit en 3 questions successives (pop-ups tactiles) :
+#       bâtiment (A, B, C ou Autre) -> étage (0, 1, 2) -> numéro (00 à 19) ;
 #    3. les mesures + le contexte partent vers le serveur (api_insert.php), qui les range
 #       dans la base de données :
 #          - automatiquement toutes les X minutes (voir INTERVALLE_MINUTES) ;
@@ -29,9 +31,14 @@ FICHIER_TAMPON = "tampon.jsonl"      # fichier où sont gardées les mesures non
 INTERVALLE_MINUTES = 5       # envoi automatique toutes les X minutes (changez ce nombre)
 VERIF_TAMPON_SECONDES = 10   # toutes les X secondes, on vérifie si on peut renvoyer le fichier tampon
  
-# Salles proposées dans la fenêtre de choix (8 salles maximum pour que tout reste visible).
+# Choix de la salle : bâtiment -> étage -> numéro. La salle envoyée s'écrit
+# bâtiment + étage + numéro, par exemple A + 2 + 03 = "A203".
 # Ces noms doivent exister dans la table eco3_zone de la base.
-SALLES = ["A203", "C108", "C203", "C119"]
+SALLE_PAR_DEFAUT = "A203"            # salle affichée au démarrage
+BATIMENTS = ["A", "B", "C"]          # bâtiments proposés (en plus du bouton "Autre")
+ETAGES = [0, 1, 2]                   # étages proposés
+NB_NUMEROS = 20                      # numéros de salle de 00 à 19
+NOM_AUTRE = "Autre"                  # valeur envoyée à la base quand on choisit "Autre"
  
 # Équipements de la salle.
 #   nom affiché à l'écran : (début du nom dans la base, états possibles)
@@ -218,7 +225,7 @@ label_tous.pack(fill=BOTH, expand=True)
 carte_contexte, zone_contexte = brique(fenetre, "Contexte")
 carte_contexte.grid(row=0, column=1, sticky="nsew", padx=(5, 10), pady=(10, 5))
  
-var_salle = StringVar(value=SALLES[0])
+var_salle = StringVar(value=SALLE_PAR_DEFAUT)
 var_nb = IntVar(value=0)
 etats = {nom: IntVar(value=0) for nom in ACTIONNEURS}   # numéro de l'état choisi pour chaque équipement
 boutons_actionneurs = {}
@@ -231,36 +238,85 @@ def etat_suivant(nom):
     etats[nom].set((etats[nom].get() + 1) % len(ACTIONNEURS[nom][1]))
     boutons_actionneurs[nom].configure(text=f"{nom}\n{ACTIONNEURS[nom][1][etats[nom].get()]}")
  
-def choisir_salle(salle, popup):
-    """Appelé quand on touche une salle dans la fenêtre de choix."""
-    var_salle.set(salle)
-    bouton_salle.configure(text=f"Salle {salle}   ▼")
-    popup.destroy()
+def texte_bouton_salle(salle):
+    """Texte écrit sur le bouton de salle (ex : 'Salle A203   ▼' ou 'Autre salle   ▼')."""
+    if salle == NOM_AUTRE:
+        return f"{NOM_AUTRE} salle   ▼"
+    return f"Salle {salle}   ▼"
  
 def ouvrir_popup_salle():
-    """Ouvre une petite fenêtre au milieu de l'écran pour choisir la salle."""
+    """Ouvre la fenêtre de choix de la salle, en 3 questions à la suite :
+       1) le bâtiment (A, B, C ou Autre)
+       2) l'étage (0, 1 ou 2)           -> seulement si le bâtiment est A, B ou C
+       3) le numéro (00 à 19)
+    Un seul pop-up est utilisé : son contenu change à chaque question."""
     popup = Toplevel(fenetre)
     popup.title("Choisir la salle")
     popup.configure(bg=FOND)
-    popup.geometry("440x320+180+80")   # largeur x hauteur + position (centrée sur l'écran 800x480)
+    popup.geometry("640x400+80+40")    # largeur x hauteur + position (centrée sur l'écran 800x480)
     popup.transient(fenetre)           # reste devant la fenêtre principale
     popup.grab_set()                   # bloque le reste de l'écran tant qu'elle est ouverte
  
-    Label(popup, text="Choisissez la salle", font=GROS, bg=FOND).pack(pady=(12, 6))
-    grille = Frame(popup, bg=FOND)
-    grille.pack(fill=BOTH, expand=True, padx=15)
-    grille.grid_columnconfigure((0, 1), weight=1, uniform="salle")
-    for i, salle in enumerate(SALLES):
-        actuelle = (salle == var_salle.get())      # la salle déjà choisie est colorée en vert
-        Button(grille, text=salle, font=GROS, relief=FLAT, bd=0,
-               bg=VERT if actuelle else BLANC, fg=BLANC if actuelle else TEXTE,
-               command=lambda s=salle: choisir_salle(s, popup)
-               ).grid(row=i // 2, column=i % 2, sticky="nsew", padx=5, pady=5)
-        grille.grid_rowconfigure(i // 2, weight=1)
-    bouton(popup, text="Annuler", font=POLICE, command=popup.destroy).pack(pady=10, ipadx=20)
+    zone = Frame(popup, bg=FOND)
+    zone.pack(fill=BOTH, expand=True)
+ 
+    def terminer(salle):
+        """Dernière étape : on enregistre la salle choisie et on ferme le pop-up."""
+        var_salle.set(salle)
+        bouton_salle.configure(text=texte_bouton_salle(salle))
+        popup.destroy()
+ 
+    def afficher_question(titre, options, commande, colonnes, precedent=None):
+        """Efface le pop-up et affiche une question avec ses boutons de réponse.
+        options    : liste de (texte du bouton, valeur transmise à 'commande')
+        precedent  : fonction appelée par le bouton Retour (None = pas de bouton Retour)"""
+        for w in zone.winfo_children():
+            w.destroy()
+        Label(zone, text=titre, font=GROS, bg=FOND).pack(pady=(14, 6))
+        grille = Frame(zone, bg=FOND)
+        grille.pack(fill=BOTH, expand=True, padx=15)
+        grille.grid_columnconfigure(tuple(range(colonnes)), weight=1, uniform="rep")
+        for i, (texte, valeur) in enumerate(options):
+            Button(grille, text=texte, font=GROS, relief=FLAT, bd=0, bg=BLANC, fg=TEXTE,
+                   activebackground='#dde1e6',
+                   command=lambda v=valeur: commande(v)
+                   ).grid(row=i // colonnes, column=i % colonnes, sticky="nsew", padx=5, pady=5)
+            grille.grid_rowconfigure(i // colonnes, weight=1)
+        barre = Frame(zone, bg=FOND)
+        barre.pack(pady=10)
+        if precedent:
+            bouton(barre, text="Retour", font=POLICE, command=precedent).pack(side=LEFT, padx=8, ipadx=20)
+        bouton(barre, text="Annuler", font=POLICE, command=popup.destroy).pack(side=LEFT, padx=8, ipadx=20)
+ 
+    # --- Question 1 : le bâtiment ---
+    def question_batiment():
+        options = [(b, b) for b in BATIMENTS] + [(NOM_AUTRE, NOM_AUTRE)]
+        afficher_question("Quel bâtiment ?", options, apres_batiment, colonnes=len(options))
+ 
+    def apres_batiment(batiment):
+        if batiment == NOM_AUTRE:
+            terminer(NOM_AUTRE)            # "Autre" : pas d'étage ni de numéro à demander
+        else:
+            question_etage(batiment)
+ 
+    # --- Question 2 : l'étage (seulement pour A, B ou C) ---
+    def question_etage(batiment):
+        options = [(str(e), e) for e in ETAGES]
+        afficher_question(f"Bâtiment {batiment} : quel étage ?", options,
+                          lambda e: question_numero(batiment, e),
+                          colonnes=len(options), precedent=question_batiment)
+ 
+    # --- Question 3 : le numéro de salle (00 à 19) ---
+    def question_numero(batiment, etage):
+        options = [(f"{n:02d}", n) for n in range(NB_NUMEROS)]
+        afficher_question(f"Salle {batiment}{etage}__ : quel numéro ?", options,
+                          lambda n: terminer(f"{batiment}{etage}{n:02d}"),
+                          colonnes=5, precedent=lambda: question_etage(batiment))
+ 
+    question_batiment()
  
 # Bouton qui ouvre la fenêtre de choix de la salle
-bouton_salle = bouton(zone_contexte, text=f"Salle {SALLES[0]}   ▼", font=GROS, command=ouvrir_popup_salle)
+bouton_salle = bouton(zone_contexte, text=texte_bouton_salle(SALLE_PAR_DEFAUT), font=GROS, command=ouvrir_popup_salle)
 bouton_salle.pack(fill=X, pady=(0, 6), ipady=4)
  
 # Nombre de personnes : -5  -  [valeur]  +  +5   (sur une seule ligne)
@@ -380,6 +436,11 @@ def boucle_tous():
  
 # ====================== 5) DÉMARRAGE ======================
 threading.Thread(target=surveiller_tampon, daemon=True).start()   # renvoi automatique du fichier tampon
+afficher_messages()
+boucle_minuteur()
+boucle_tous()
+fenetre.mainloop()
+ 
 afficher_messages()
 boucle_minuteur()
 boucle_tous()
