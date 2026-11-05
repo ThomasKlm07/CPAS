@@ -187,7 +187,7 @@ POLICE = ('David', 14, 'bold')
 GROS   = ('David', 18, 'bold')
  
 fenetre = Tk()
-fenetre.geometry("800x480")        # taille de l'écran du boîtier
+fenetre.geometry("800x430")        # taille de l'écran du boîtier
 fenetre.resizable(False, False)
 fenetre.title("Blue Connect")
 fenetre.configure(bg=FOND)
