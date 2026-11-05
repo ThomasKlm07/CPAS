@@ -167,69 +167,87 @@ def surveiller_tampon():
                 messages.put(("ok", f"Connexion retrouvée : {envoyees} mesure(s) renvoyée(s)"
                               + (f", {reste} en attente" if reste else "")))
  
-# ====================== 4) ÉCRAN TACTILE ======================
+# ====================== 4) ÉCRAN TACTILE (s'adapte à la taille de l'écran) ======================
 FOND = '#F653A6'
-POLICE = ('David', 16)
-GROS = ('David', 20, 'bold')
- 
+LARGEUR_REF, HAUTEUR_REF = 800, 480     # taille de référence pour laquelle les tailles de police sont définies
+
 fenetre = Tk()
-fenetre.geometry("800x480")
+fenetre.geometry(f"{LARGEUR_REF}x{HAUTEUR_REF}")
+fenetre.minsize(480, 320)
 fenetre.title("Blue Connect")
 fenetre.configure(bg=FOND)
-# fenetre.attributes('-fullscreen', True)   # à activer pour l'écran tactile du boîtier
- 
+if PLEIN_ECRAN:
+    fenetre.attributes('-fullscreen', True)
+    fenetre.bind('<Escape>', lambda e: fenetre.attributes('-fullscreen', False))
+
+# Polices "vivantes" : on change leur taille plus bas, et tous les widgets qui les utilisent suivent.
+TAILLES_REF = {"mesures": 18, "petit": 12, "statut": 13, "normal": 16, "gros": 20, "envoyer": 24}
+polices = {nom: tkfont.Font(family='David', size=t,
+                            weight='bold' if nom in ("gros", "envoyer") else 'normal')
+           for nom, t in TAILLES_REF.items()}
+
 derniere_mesure = {}      # dernières valeurs lues, utilisées pour l'envoi
- 
+
+# --- Grille principale : tout s'étire avec la fenêtre ---
+fenetre.grid_columnconfigure(0, weight=1, uniform="col")
+fenetre.grid_columnconfigure(1, weight=1, uniform="col")
+fenetre.grid_rowconfigure(0, weight=6)    # mesures + contexte
+fenetre.grid_rowconfigure(1, weight=1)    # bouton ENVOYER
+fenetre.grid_rowconfigure(2, weight=0)    # message d'état
+fenetre.grid_rowconfigure(3, weight=0)    # minuteur + quitter
+
 # --- Colonne gauche : affichage des mesures ---
 label_tous = Label(fenetre, text='En attente des données...',
-                   font=('David', 18), bg=FOND, justify=LEFT)
-label_tous.grid(row=0, column=0, rowspan=2, padx=10, sticky="nw")
- 
-# --- Colonne droite : le contexte (que des gros boutons, pour l'écran tactile) ---
+                   font=polices["mesures"], bg=FOND, justify=LEFT, anchor="nw")
+label_tous.grid(row=0, column=0, padx=10, pady=5, sticky="nsew")
+
+# --- Colonne droite : le contexte (gros boutons, pour l'écran tactile) ---
 cadre = Frame(fenetre, bg=FOND)
-cadre.grid(row=0, column=1, padx=10, pady=5, sticky="ne")
-fenetre.grid_columnconfigure(0, weight=1)
-fenetre.grid_columnconfigure(1, weight=1)
- 
+cadre.grid(row=0, column=1, padx=10, pady=5, sticky="nsew")
+for c in range(3):
+    cadre.grid_columnconfigure(c, weight=1, uniform="c")
+for r in range(3 + len(ACTIONNEURS)):
+    cadre.grid_rowconfigure(r, weight=1)
+
 indice_salle = [0]
 var_salle = StringVar(value=SALLES[0])
 var_nb = IntVar(value=0)
 etats = {nom: IntVar(value=0) for nom in ACTIONNEURS}   # numéro de l'état choisi pour chaque équipement
 textes_actionneurs = {}
- 
+
 def salle_suivante():
     indice_salle[0] = (indice_salle[0] + 1) % len(SALLES)
     var_salle.set(SALLES[indice_salle[0]])
- 
+
 def changer_nb(delta):
     var_nb.set(max(0, min(300, var_nb.get() + delta)))
- 
+
 def etat_suivant(nom):
     etats[nom].set((etats[nom].get() + 1) % len(ACTIONNEURS[nom][1]))
     textes_actionneurs[nom].set(f"{nom} : {ACTIONNEURS[nom][1][etats[nom].get()]}")
- 
+
 # Bouton salle (un appui = salle suivante)
-Button(cadre, textvariable=var_salle, font=GROS, height=1, width=20,
-       command=salle_suivante).grid(row=0, column=0, columnspan=3, pady=3, sticky="ew")
- 
-# Nombre de personnes : -5 / - / +  et  +5
-Button(cadre, text="−5", font=POLICE, width=3, command=lambda: changer_nb(-5)).grid(row=1, column=0, pady=3, sticky="ew")
-Button(cadre, text="−", font=GROS, width=3, command=lambda: changer_nb(-1)).grid(row=1, column=1, pady=3, sticky="ew")
-Button(cadre, text="+", font=GROS, width=3, command=lambda: changer_nb(1)).grid(row=1, column=2, pady=3, sticky="ew")
-Label(cadre, textvariable=var_nb, font=GROS, bg=FOND).grid(row=2, column=0, columnspan=2)
-Label(cadre, text="personne(s)", font=POLICE, bg=FOND).grid(row=2, column=1, columnspan=2)
-Button(cadre, text="+5", font=POLICE, width=3, command=lambda: changer_nb(5)).grid(row=2, column=2, sticky="e")
- 
+Button(cadre, textvariable=var_salle, font=polices["gros"],
+       command=salle_suivante).grid(row=0, column=0, columnspan=3, pady=2, sticky="nsew")
+
+# Nombre de personnes : −5 / − / +  puis  [nombre] [personne(s)] [+5]
+Button(cadre, text="−5", font=polices["normal"], command=lambda: changer_nb(-5)).grid(row=1, column=0, padx=1, pady=2, sticky="nsew")
+Button(cadre, text="−", font=polices["gros"], command=lambda: changer_nb(-1)).grid(row=1, column=1, padx=1, pady=2, sticky="nsew")
+Button(cadre, text="+", font=polices["gros"], command=lambda: changer_nb(1)).grid(row=1, column=2, padx=1, pady=2, sticky="nsew")
+Label(cadre, textvariable=var_nb, font=polices["gros"], bg=FOND).grid(row=2, column=0, sticky="nsew")
+Label(cadre, text="personne(s)", font=polices["normal"], bg=FOND).grid(row=2, column=1, sticky="nsew")
+Button(cadre, text="+5", font=polices["normal"], command=lambda: changer_nb(5)).grid(row=2, column=2, padx=1, pady=2, sticky="nsew")
+
 # Un bouton par équipement : chaque appui passe à l'état suivant
 for i, nom in enumerate(ACTIONNEURS):
     textes_actionneurs[nom] = StringVar(value=f"{nom} : {ACTIONNEURS[nom][1][0]}")
-    Button(cadre, textvariable=textes_actionneurs[nom], font=POLICE, height=1,
-           command=lambda n=nom: etat_suivant(n)).grid(row=3 + i, column=0, columnspan=3, pady=2, sticky="ew")
- 
+    Button(cadre, textvariable=textes_actionneurs[nom], font=polices["normal"],
+           command=lambda n=nom: etat_suivant(n)).grid(row=3 + i, column=0, columnspan=3, pady=1, sticky="nsew")
+
 # --- Bas de l'écran : bouton ENVOYER, message d'état, minuteur, quitter ---
 var_statut = StringVar(value="Réglez le contexte puis appuyez sur ENVOYER")
 var_minuteur = StringVar(value="")
- 
+
 def lire_contexte():
     """Rassemble ce qui est réglé à l'écran : salle, nombre de personnes, état des équipements."""
     return {
@@ -239,7 +257,7 @@ def lire_contexte():
         "actionneurs": {ACTIONNEURS[nom][0]: ACTIONNEURS[nom][1][etats[nom].get()]
                         for nom in ACTIONNEURS},
     }
- 
+
 def envoyer_mesure(automatique):
     """Prépare et envoie les dernières mesures + le contexte réglé à l'écran.
     automatique = True quand c'est le minuteur qui déclenche l'envoi, False quand c'est le bouton."""
@@ -257,18 +275,30 @@ def envoyer_mesure(automatique):
     payload = {**m, **lire_contexte(), "date_mesure": time.strftime("%Y-%m-%d %H:%M:%S")}
     var_statut.set("Envoi automatique en cours..." if automatique else "Envoi en cours...")
     threading.Thread(target=envoyer, args=(payload,), daemon=True).start()
- 
+
 def appui_envoyer():
     envoyer_mesure(automatique=False)
- 
-Button(fenetre, text="ENVOYER", font=('David', 24, 'bold'), bg='#2e9e5b', fg='white',
-       height=2, command=appui_envoyer).grid(row=2, column=0, columnspan=2, padx=10, pady=5, sticky="ew")
-Label(fenetre, textvariable=var_statut, font=('David', 13), bg=FOND, wraplength=760).grid(row=3, column=0, columnspan=2)
-Label(fenetre, textvariable=var_minuteur, font=('David', 12), bg=FOND).grid(row=4, column=0, pady=3)
-Button(fenetre, text='QUITTER', font=('David', 12), command=fenetre.destroy).grid(row=4, column=1, pady=3)
- 
-fenetre.grid_rowconfigure(1, weight=1)
- 
+
+Button(fenetre, text="ENVOYER", font=polices["envoyer"], bg='#2e9e5b', fg='white',
+       command=appui_envoyer).grid(row=1, column=0, columnspan=2, padx=10, pady=5, sticky="nsew")
+label_statut = Label(fenetre, textvariable=var_statut, font=polices["statut"], bg=FOND, wraplength=760)
+label_statut.grid(row=2, column=0, columnspan=2, sticky="ew")
+Label(fenetre, textvariable=var_minuteur, font=polices["petit"], bg=FOND).grid(row=3, column=0, pady=3)
+Button(fenetre, text='QUITTER', font=polices["petit"], command=fenetre.destroy).grid(row=3, column=1, pady=3)
+
+# --- Adaptation à la taille de l'écran ---
+def ajuster_taille(event):
+    """Appelée à chaque changement de taille de la fenêtre : recalcule les polices et les retours à la ligne."""
+    if event.widget is not fenetre:
+        return
+    facteur = min(event.width / LARGEUR_REF, event.height / HAUTEUR_REF)
+    for nom, taille in TAILLES_REF.items():
+        polices[nom].configure(size=max(7, round(taille * facteur)))
+    label_statut.configure(wraplength=event.width - 40)
+    label_tous.configure(wraplength=event.width // 2 - 20)
+
+fenetre.bind("<Configure>", ajuster_taille)
+
 def afficher_messages():
     """Affiche à l'écran les messages envoyés par les programmes d'arrière-plan."""
     try:
@@ -278,7 +308,7 @@ def afficher_messages():
     except queue.Empty:
         pass
     fenetre.after(300, afficher_messages)
- 
+
 def boucle_minuteur():
     """Chaque seconde : affiche le temps restant et déclenche l'envoi automatique quand il est écoulé."""
     reste = int(prochain_envoi - time.time())
@@ -287,7 +317,7 @@ def boucle_minuteur():
         reste = max(0, int(prochain_envoi - time.time()))
     var_minuteur.set(f"Prochain envoi auto dans {reste // 60:02d}:{reste % 60:02d}")
     fenetre.after(1000, boucle_minuteur)
- 
+
 def boucle_tous():
     """Lit les capteurs et met l'affichage à jour (chaque capteur est lu UNE fois par tour)."""
     temp, hum = read_DHT22()
@@ -299,11 +329,18 @@ def boucle_tous():
         f"Température : {temp} °C\n"
         f"Humidité : {hum} %\n"
         f"Luminosité : {lux} lux"))
- 
+
     derniere_mesure.clear()
     derniere_mesure.update({"co2": eco2, "aqi": aqi, "temperature": temp,
                             "humidite": hum, "luminosite": lux})
     label_tous.after(2000, boucle_tous)   # le DHT22 ne supporte pas < 2 s
+
+# ====================== 5) DÉMARRAGE ======================
+threading.Thread(target=surveiller_tampon, daemon=True).start()   # renvoi automatique du fichier tampon
+afficher_messages()
+boucle_minuteur()
+boucle_tous()
+fenetre.mainloop()
  
 # ====================== 5) DÉMARRAGE ======================
 threading.Thread(target=surveiller_tampon, daemon=True).start()   # renvoi automatique du fichier tampon
