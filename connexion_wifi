@@ -1,0 +1,93 @@
+# =====================================================================
+#  connexion_wifi.py : connecte le Raspberry Pi au Wi-Fi
+#  (version pour Raspberry Pi OS "Buster", qui utilise wpa_supplicant)
+#
+#  Pour le lancer, dans un terminal :   python3 connexion_wifi.py
+#
+#  Ce que fait le programme :
+#    1. il vérifie si le Raspberry est déjà connecté au réseau ;
+#    2. sinon, il ajoute le réseau dans le fichier de réglages Wi-Fi du Raspberry ;
+#    3. il demande au Raspberry de se connecter, puis attend la connexion.
+#  Le réseau est ENREGISTRÉ : après ça, le Raspberry se reconnecte tout seul
+#  à chaque démarrage. Il suffit de lancer ce programme UNE fois.
+# =====================================================================
+import subprocess
+import sys
+import time
+ 
+# ====================== RÉGLAGES ======================
+NOM_WIFI = "wifiapp"     # nom du réseau Wi-Fi (SSID)
+MOT_DE_PASSE = "~4pwuKX#v:}SY2N,.@e'3N&Ru(#q>':O>jIBx.qv/~oK@6oNLkxna7XQ0M\q7_?"        # mot de passe
+PAYS = "FR"              # code du pays (obligatoire pour activer le Wi-Fi)
+FICHIER_WIFI = "/etc/wpa_supplicant/wpa_supplicant.conf"   # réglages Wi-Fi du Raspberry
+ 
+# ====================== FONCTIONS ======================
+def lancer(commande, entree=None):
+    """Lance une commande dans le terminal et renvoie (réussi ?, texte affiché).
+    'entree' sert à envoyer du texte à la commande (utilisé pour écrire dans le fichier)."""
+    try:
+        r = subprocess.run(commande, input=entree, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, universal_newlines=True)
+    except FileNotFoundError:
+        return False, "commande introuvable : " + commande[0]
+    return r.returncode == 0, (r.stdout + r.stderr).strip()
+ 
+def est_connecte():
+    """Vrai si le Raspberry est connecté au réseau NOM_WIFI (iwgetid -r donne le nom du réseau actuel)."""
+    ok, nom = lancer(["iwgetid", "-r"])
+    return ok and nom == NOM_WIFI
+ 
+# ====================== PROGRAMME ======================
+if est_connecte():
+    print("Déjà connecté à", NOM_WIFI)
+    sys.exit()
+ 
+# Étape 1 : débloquer la puce Wi-Fi (elle peut être bloquée tant que le pays n'est pas réglé)
+lancer(["sudo", "rfkill", "unblock", "wifi"])
+ 
+# Étape 2 : lire les réglages Wi-Fi actuels
+ok, contenu = lancer(["sudo", "cat", FICHIER_WIFI])
+if not ok:
+    print("Impossible de lire", FICHIER_WIFI, ":", contenu)
+    sys.exit()
+ 
+# Étape 3 : préparer ce qu'il faut ajouter dans ce fichier
+ajout = ""
+if "country=" not in contenu:
+    ajout += "country=" + PAYS + "\n"
+ 
+if 'ssid="' + NOM_WIFI + '"' not in contenu:      # on n'ajoute le réseau que s'il n'y est pas déjà
+    if MOT_DE_PASSE == "":
+        # réseau ouvert (sans mot de passe)
+        ajout += 'network={\n    ssid="' + NOM_WIFI + '"\n    key_mgmt=NONE\n}\n'
+    else:
+        # wpa_passphrase fabrique le bloc "network={...}" avec le mot de passe chiffré
+        ok, bloc = lancer(["wpa_passphrase", NOM_WIFI, MOT_DE_PASSE])
+        if not ok:
+            print("Erreur wpa_passphrase :", bloc)
+            sys.exit()
+        # on enlève la ligne "#psk=" qui contient le mot de passe écrit en clair
+        lignes = [l for l in bloc.splitlines() if not l.strip().startswith("#psk")]
+        ajout += "\n".join(lignes) + "\n"
+ 
+# Étape 4 : écrire dans le fichier (ajout à la fin) et demander au Raspberry de relire ses réglages
+if ajout != "":
+    ok, texte = lancer(["sudo", "tee", "-a", FICHIER_WIFI], entree="\n" + ajout)
+    if not ok:
+        print("Impossible d'écrire dans", FICHIER_WIFI, ":", texte)
+        sys.exit()
+lancer(["sudo", "wpa_cli", "-i", "wlan0", "reconfigure"])
+ 
+# Étape 5 : attendre la connexion (30 secondes maximum)
+print("Connexion à", NOM_WIFI, "en cours...")
+for seconde in range(15):
+    time.sleep(2)
+    if est_connecte():
+        break
+ 
+if est_connecte():
+    ok, adresse = lancer(["hostname", "-I"])
+    print("Connecté ! Adresse IP du Raspberry :", adresse)
+else:
+    print("Échec : vérifiez le nom du réseau, le mot de passe, et que le Wi-Fi est à portée.")
+    print("(si le réseau a déjà été ajouté avec un mauvais mot de passe, corrigez-le dans", FICHIER_WIFI + ")")
