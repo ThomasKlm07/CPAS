@@ -339,12 +339,5 @@ def boucle_tous():
 threading.Thread(target=surveiller_tampon, daemon=True).start()   # renvoi automatique du fichier tampon
 afficher_messages()
 boucle_minuteur()
-boucle_tous()
-fenetre.mainloop()
- 
-# ====================== 5) DÉMARRAGE ======================
-threading.Thread(target=surveiller_tampon, daemon=True).start()   # renvoi automatique du fichier tampon
-afficher_messages()
-boucle_minuteur()
-boucle_tous()
+fenetre.after(500, boucle_tous)    # laisse d'abord la fenêtre se dessiner, puis lit les capteurs
 fenetre.mainloop()
