@@ -2,92 +2,99 @@
 #  connexion_wifi.py : connecte le Raspberry Pi au Wi-Fi
 #  (version pour Raspberry Pi OS "Buster", qui utilise wpa_supplicant)
 #
-#  Pour le lancer, dans un terminal :   python3 connexion_wifi.py
+#  Ce fichier s'utilise de 2 façons :
+#    - seul, dans un terminal :   python3 connexion_wifi.py
+#    - depuis programme_blueconnect.py : le bouton "SE CONNECTER AU WI-FI" appelle
+#      la fonction connecter_wifi() de ce fichier
+#      (les deux fichiers doivent donc être dans le MÊME dossier).
 #
-#  Ce que fait le programme :
-#    1. il vérifie si le Raspberry est déjà connecté au réseau ;
-#    2. sinon, il ajoute le réseau dans le fichier de réglages Wi-Fi du Raspberry ;
-#    3. il demande au Raspberry de se connecter, puis attend la connexion.
-#  Le réseau est ENREGISTRÉ : après ça, le Raspberry se reconnecte tout seul
-#  à chaque démarrage. Il suffit de lancer ce programme UNE fois.
+#  Ce que fait la fonction connecter_wifi() :
+#    1. elle vérifie si le Raspberry est déjà connecté au réseau ;
+#    2. sinon, elle ajoute le réseau dans le fichier de réglages Wi-Fi du Raspberry ;
+#    3. elle demande au Raspberry de se connecter, puis attend la connexion.
+#  Le réseau est ENREGISTRÉ : le Raspberry se reconnecte ensuite tout seul à chaque démarrage.
 # =====================================================================
-import subprocess
-import sys
-import time
+import subprocess   # lancer des commandes du terminal depuis Python
+import time         # attendre quelques secondes
  
 # ====================== RÉGLAGES ======================
-NOM_WIFI = "wifirpi"     # nom du réseau Wi-Fi (SSID)
-MOT_DE_PASSE = "88E4VB1YQBI15TM4UCK9KP1LWQ"        # mot de passe
+NOM_WIFI = "wifiapp"     # nom du réseau Wi-Fi (SSID)
+MOT_DE_PASSE = ""        # écrivez le mot de passe entre les guillemets (laissez vide si le réseau est ouvert)
 PAYS = "FR"              # code du pays (obligatoire pour activer le Wi-Fi)
-FICHIER_WIFI = "/etc/wpa_supplicant/wpa_supplicant.conf"   # réglages Wi-Fi du Raspberry
+FICHIER_WIFI = "/etc/wpa_supplicant/wpa_supplicant.conf"   # fichier où le Raspberry garde ses réseaux Wi-Fi
  
 # ====================== FONCTIONS ======================
 def lancer(commande, entree=None):
     """Lance une commande dans le terminal et renvoie (réussi ?, texte affiché).
+    'commande' est une liste : par exemple ["hostname", "-I"] équivaut à taper "hostname -I".
     'entree' sert à envoyer du texte à la commande (utilisé pour écrire dans le fichier)."""
     try:
-        r = subprocess.run(commande, input=entree, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, universal_newlines=True)
-    except FileNotFoundError:
+        r = subprocess.run(commande, input=entree, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           stdin=None if entree is not None else subprocess.DEVNULL,   # évite qu'une commande attende une saisie au clavier
+                           universal_newlines=True)
+    except FileNotFoundError:        # la commande n'existe pas sur ce système
         return False, "commande introuvable : " + commande[0]
-    return r.returncode == 0, (r.stdout + r.stderr).strip()
+    return r.returncode == 0, (r.stdout + r.stderr).strip()    # code 0 = la commande a réussi
  
 def est_connecte():
     """Vrai si le Raspberry est connecté au réseau NOM_WIFI (iwgetid -r donne le nom du réseau actuel)."""
     ok, nom = lancer(["iwgetid", "-r"])
     return ok and nom == NOM_WIFI
  
-# ====================== PROGRAMME ======================
-if est_connecte():
-    print("Déjà connecté à", NOM_WIFI)
-    sys.exit()
- 
-# Étape 1 : débloquer la puce Wi-Fi (elle peut être bloquée tant que le pays n'est pas réglé)
-lancer(["sudo", "rfkill", "unblock", "wifi"])
- 
-# Étape 2 : lire les réglages Wi-Fi actuels
-ok, contenu = lancer(["sudo", "cat", FICHIER_WIFI])
-if not ok:
-    print("Impossible de lire", FICHIER_WIFI, ":", contenu)
-    sys.exit()
- 
-# Étape 3 : préparer ce qu'il faut ajouter dans ce fichier
-ajout = ""
-if "country=" not in contenu:
-    ajout += "country=" + PAYS + "\n"
- 
-if 'ssid="' + NOM_WIFI + '"' not in contenu:      # on n'ajoute le réseau que s'il n'y est pas déjà
-    if MOT_DE_PASSE == "":
-        # réseau ouvert (sans mot de passe)
-        ajout += 'network={\n    ssid="' + NOM_WIFI + '"\n    key_mgmt=NONE\n}\n'
-    else:
-        # wpa_passphrase fabrique le bloc "network={...}" avec le mot de passe chiffré
-        ok, bloc = lancer(["wpa_passphrase", NOM_WIFI, MOT_DE_PASSE])
-        if not ok:
-            print("Erreur wpa_passphrase :", bloc)
-            sys.exit()
-        # on enlève la ligne "#psk=" qui contient le mot de passe écrit en clair
-        lignes = [l for l in bloc.splitlines() if not l.strip().startswith("#psk")]
-        ajout += "\n".join(lignes) + "\n"
- 
-# Étape 4 : écrire dans le fichier (ajout à la fin) et demander au Raspberry de relire ses réglages
-if ajout != "":
-    ok, texte = lancer(["sudo", "tee", "-a", FICHIER_WIFI], entree="\n" + ajout)
-    if not ok:
-        print("Impossible d'écrire dans", FICHIER_WIFI, ":", texte)
-        sys.exit()
-lancer(["sudo", "wpa_cli", "-i", "wlan0", "reconfigure"])
- 
-# Étape 5 : attendre la connexion (30 secondes maximum)
-print("Connexion à", NOM_WIFI, "en cours...")
-for seconde in range(15):
-    time.sleep(2)
+def connecter_wifi():
+    """Connecte le Raspberry au Wi-Fi. Renvoie (True/False, message à afficher)."""
     if est_connecte():
-        break
+        return True, "Déjà connecté à " + NOM_WIFI
  
-if est_connecte():
-    ok, adresse = lancer(["hostname", "-I"])
-    print("Connecté ! Adresse IP du Raspberry :", adresse)
-else:
-    print("Échec : vérifiez le nom du réseau, le mot de passe, et que le Wi-Fi est à portée.")
-    print("(si le réseau a déjà été ajouté avec un mauvais mot de passe, corrigez-le dans", FICHIER_WIFI + ")")
+    # Étape 1 : débloquer la puce Wi-Fi (elle peut être bloquée tant que le pays n'est pas réglé)
+    # "sudo" = lancer la commande avec les droits d'administrateur
+    lancer(["sudo", "rfkill", "unblock", "wifi"])
+ 
+    # Étape 2 : lire les réglages Wi-Fi actuels
+    ok, contenu = lancer(["sudo", "cat", FICHIER_WIFI])
+    if not ok:
+        return False, "impossible de lire " + FICHIER_WIFI + " : " + contenu
+ 
+    # Étape 3 : préparer ce qu'il faut ajouter dans ce fichier
+    ajout = ""
+    if "country=" not in contenu:                      # le pays n'est pas encore réglé
+        ajout += "country=" + PAYS + "\n"
+ 
+    if 'ssid="' + NOM_WIFI + '"' not in contenu:      # on n'ajoute le réseau que s'il n'y est pas déjà
+        if MOT_DE_PASSE == "":
+            # réseau ouvert (sans mot de passe)
+            ajout += 'network={\n    ssid="' + NOM_WIFI + '"\n    key_mgmt=NONE\n}\n'
+        else:
+            # wpa_passphrase fabrique le bloc "network={...}" avec le mot de passe chiffré
+            ok, bloc = lancer(["wpa_passphrase", NOM_WIFI, MOT_DE_PASSE])
+            if not ok:
+                return False, "erreur wpa_passphrase : " + bloc
+            # on enlève la ligne "#psk=" qui contient le mot de passe écrit en clair
+            lignes = [l for l in bloc.splitlines() if not l.strip().startswith("#psk")]
+            ajout += "\n".join(lignes) + "\n"
+ 
+    # Étape 4 : écrire dans le fichier (ajout à la fin, "tee -a") et demander au Raspberry de relire ses réglages
+    if ajout != "":
+        ok, texte = lancer(["sudo", "tee", "-a", FICHIER_WIFI], entree="\n" + ajout)
+        if not ok:
+            return False, "impossible d'écrire dans " + FICHIER_WIFI + " : " + texte
+    lancer(["sudo", "wpa_cli", "-i", "wlan0", "reconfigure"])    # "wlan0" = la puce Wi-Fi du Raspberry
+ 
+    # Étape 5 : attendre la connexion (15 essais toutes les 2 secondes = 30 secondes maximum)
+    print("Connexion à", NOM_WIFI, "en cours...")
+    for seconde in range(15):
+        time.sleep(2)
+        if est_connecte():
+            ok, adresse = lancer(["hostname", "-I"])    # affiche l'adresse IP du Raspberry
+            return True, "Connecté ! Adresse IP du Raspberry : " + adresse
+ 
+    return False, ("échec : vérifiez le nom du réseau, le mot de passe et que le Wi-Fi est à portée "
+                   "(si le réseau a déjà été ajouté avec un mauvais mot de passe, corrigez-le dans "
+                   + FICHIER_WIFI + ")")
+ 
+# ====================== PROGRAMME (quand on lance ce fichier seul) ======================
+# Cette partie ne s'exécute que si on lance ce fichier directement, pas quand
+# programme_blueconnect.py l'utilise.
+if __name__ == "__main__":
+    reussi, message = connecter_wifi()
+    print(message)
