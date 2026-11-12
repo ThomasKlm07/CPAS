@@ -16,8 +16,8 @@ import sys
 import time
  
 # ====================== RÉGLAGES ======================
-NOM_WIFI = "wifiapp"     # nom du réseau Wi-Fi (SSID)
-MOT_DE_PASSE = "~4pwuKX#v:}SY2N,.@e'3N&Ru(#q>':O>jIBx.qv/~oK@6oNLkxna7XQ0M\q7_?"        # mot de passe
+NOM_WIFI = "wifirpi"     # nom du réseau Wi-Fi (SSID)
+MOT_DE_PASSE = "88E4VB1YQBI15TM4UCK9KP1LWQ"        # mot de passe
 PAYS = "FR"              # code du pays (obligatoire pour activer le Wi-Fi)
 FICHIER_WIFI = "/etc/wpa_supplicant/wpa_supplicant.conf"   # réglages Wi-Fi du Raspberry
  
