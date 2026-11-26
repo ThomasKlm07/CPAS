@@ -11,6 +11,7 @@
 #       Cela se fait aussi tout seul toutes les X minutes (voir INTERVALLE_MINUTES) ;
 #    4. bouton SE CONNECTER AU WI-FI -> le Raspberry se connecte au Wi-Fi
 #       (grâce au programme connexion_wifi.py) ;
+#       bouton SE DÉCONNECTER DU WI-FI -> le Raspberry se déconnecte du Wi-Fi (même programme) ;
 #    5. bouton ENVOYER -> toutes les mesures du fichier sont envoyées à la BASE DE DONNÉES
 #       (il faut être connecté au Wi-Fi). Les mesures bien envoyées sont retirées du fichier.
 #
@@ -66,9 +67,11 @@ ACTIONNEURS = {
 # "try / except" = on essaie, et si le fichier est introuvable on prévoit un plan B
 # (une fonction qui renvoie simplement un message d'erreur) au lieu de planter.
 try:
-    from connexion_wifi import connecter_wifi
+    from connexion_wifi import connecter_wifi, deconnecter_wifi
 except ImportError:
     def connecter_wifi():
+        return False, "fichier connexion_wifi.py introuvable (il doit être dans le même dossier)"
+    def deconnecter_wifi():
         return False, "fichier connexion_wifi.py introuvable (il doit être dans le même dossier)"
  
 # Le "verrou" évite que deux parties du programme modifient le fichier exactement en même temps
@@ -211,6 +214,21 @@ def tache_wifi():
     finally:
         messages.put(("fin_wifi", ""))   # "finally" : exécuté dans tous les cas, pour réactiver le bouton
  
+def tache_deconnexion():
+    """Tâche exécutée en arrière-plan quand on appuie sur SE DÉCONNECTER DU WI-FI (même principe que tache_wifi)."""
+    try:
+        messages.put(("info", "Déconnexion du Wi-Fi en cours..."))
+        reussi, texte = deconnecter_wifi()                # programme du fichier connexion_wifi.py
+        if reussi:
+            messages.put(("ok", texte))
+        else:
+            print(texte)
+            if len(texte) > 40:
+                texte = texte[:40] + "..."
+            messages.put(("erreur", "Wi-Fi non déconnecté : " + texte))
+    finally:
+        messages.put(("fin_wifi", ""))   # réactive les boutons Wi-Fi
+
 def tache_envoi():
     """Tâche exécutée en arrière-plan quand on appuie sur ENVOYER : envoie le fichier à la base."""
     try:
@@ -235,6 +253,7 @@ GRIS   = '#6b7785'    # titres des briques
 BOUTON = '#EEF0F3'    # fond des boutons
 VERT   = '#2e9e5b'    # bouton ENREGISTRER (fichier)
 BLEU   = '#2f7fb5'    # bouton SE CONNECTER AU WI-FI
+ROUGE  = '#c0392b'    # bouton SE DÉCONNECTER DU WI-FI
 VIOLET = '#6a3fa0'    # bouton ENVOYER (base de données)
 POLICE = ('David', 14, 'bold')
 GROS   = ('David', 18, 'bold')
@@ -279,13 +298,26 @@ carte_mesures.grid(row=0, column=0, sticky="nsew", padx=(10, 5), pady=(10, 5))  
  
 def appui_wifi():
     """Appui sur SE CONNECTER AU WI-FI."""
-    bouton_wifi.configure(state=DISABLED, text="Connexion en cours...")   # on bloque le bouton le temps de l'opération
+    # on bloque les DEUX boutons Wi-Fi le temps de l'opération (on ne connecte pas et déconnecte pas en même temps)
+    bouton_wifi.configure(state=DISABLED, text="Connexion en cours...")
+    bouton_deconnexion.configure(state=DISABLED)
     threading.Thread(target=tache_wifi, daemon=True).start()              # on lance la tâche en arrière-plan
- 
+
+def appui_deconnexion():
+    """Appui sur SE DÉCONNECTER DU WI-FI."""
+    bouton_deconnexion.configure(state=DISABLED, text="Déconnexion en cours...")
+    bouton_wifi.configure(state=DISABLED)
+    threading.Thread(target=tache_deconnexion, daemon=True).start()
+
 # Les éléments du bas sont placés en premier (side=BOTTOM), les mesures prennent la place restante.
+# Le premier placé est tout en bas : SE DÉCONNECTER, puis SE CONNECTER au-dessus.
+bouton_deconnexion = Button(zone_mesures, text="SE DÉCONNECTER DU WI-FI", font=('David', 13, 'bold'),
+                            bg=ROUGE, fg=BLANC, activebackground='#962d22', relief=FLAT, bd=0,
+                            command=appui_deconnexion)
+bouton_deconnexion.pack(side=BOTTOM, fill=X, ipady=3, pady=(4, 0))
 bouton_wifi = Button(zone_mesures, text="SE CONNECTER AU WI-FI", font=('David', 13, 'bold'),
                      bg=BLEU, fg=BLANC, activebackground='#25658f', relief=FLAT, bd=0, command=appui_wifi)
-bouton_wifi.pack(side=BOTTOM, fill=X, ipady=6)
+bouton_wifi.pack(side=BOTTOM, fill=X, ipady=3)
 Label(zone_mesures, textvariable=var_attente, font=('David', 11), bg=BLANC, fg=GRIS,
       anchor="w").pack(side=BOTTOM, fill=X, pady=(0, 4))                    # "Mesures en attente d'envoi : N"
 label_tous = Label(zone_mesures, text='En attente des données...', font=('David', 17),
@@ -502,8 +534,9 @@ def afficher_messages():
     try:
         while True:
             genre, texte = messages.get_nowait()          # prend un message (lève queue.Empty s'il n'y en a plus)
-            if genre == "fin_wifi":                       # la connexion Wi-Fi est terminée : on réactive son bouton
+            if genre == "fin_wifi":                       # connexion ou déconnexion terminée : on réactive les 2 boutons
                 bouton_wifi.configure(state=NORMAL, text="SE CONNECTER AU WI-FI")
+                bouton_deconnexion.configure(state=NORMAL, text="SE DÉCONNECTER DU WI-FI")
             elif genre == "fin_envoi":                    # l'envoi est terminé : on réactive son bouton
                 bouton_envoyer.configure(state=NORMAL, text="ENVOYER\n(à la base)")
             else:
