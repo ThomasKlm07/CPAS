@@ -18,8 +18,8 @@ import subprocess   # lancer des commandes du terminal depuis Python
 import time         # attendre quelques secondes
  
 # ====================== RÉGLAGES ======================
-NOM_WIFI = "wifiapp"     # nom du réseau Wi-Fi (SSID)
-MOT_DE_PASSE = ""        # écrivez le mot de passe entre les guillemets (laissez vide si le réseau est ouvert)
+NOM_WIFI = "wifirpi"     # nom du réseau Wi-Fi (SSID)
+MOT_DE_PASSE = "88E4VB1YQBI15TM4UCK9KP1LWQ"        # écrivez le mot de passe entre les guillemets (laissez vide si le réseau est ouvert)
 PAYS = "FR"              # code du pays (obligatoire pour activer le Wi-Fi)
 FICHIER_WIFI = "/etc/wpa_supplicant/wpa_supplicant.conf"   # fichier où le Raspberry garde ses réseaux Wi-Fi
  
