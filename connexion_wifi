@@ -8,6 +8,9 @@
 #      la fonction connecter_wifi() de ce fichier
 #      (les deux fichiers doivent donc être dans le MÊME dossier).
 #
+#  Il contient aussi la fonction deconnecter_wifi() (bouton "SE DÉCONNECTER DU WI-FI") :
+#    - seul, dans un terminal :   python3 connexion_wifi.py deconnecter
+#
 #  Ce que fait la fonction connecter_wifi() :
 #    1. elle vérifie si le Raspberry est déjà connecté au réseau ;
 #    2. sinon, elle ajoute le réseau dans le fichier de réglages Wi-Fi du Raspberry ;
@@ -16,6 +19,7 @@
 # =====================================================================
 import subprocess   # lancer des commandes du terminal depuis Python
 import time         # attendre quelques secondes
+import sys          # lire ce qui est tapé après le nom du fichier dans le terminal
  
 # ====================== RÉGLAGES ======================
 NOM_WIFI = "wifirpi"     # nom du réseau Wi-Fi (SSID)
@@ -41,6 +45,11 @@ def est_connecte():
     ok, nom = lancer(["iwgetid", "-r"])
     return ok and nom == NOM_WIFI
  
+def nom_reseau_actuel():
+    """Renvoie le nom du réseau Wi-Fi auquel le Raspberry est connecté ('' s'il n'est connecté à aucun)."""
+    ok, nom = lancer(["iwgetid", "-r"])
+    return nom if ok else ""
+
 def connecter_wifi():
     """Connecte le Raspberry au Wi-Fi. Renvoie (True/False, message à afficher)."""
     if est_connecte():
@@ -79,6 +88,7 @@ def connecter_wifi():
         if not ok:
             return False, "impossible d'écrire dans " + FICHIER_WIFI + " : " + texte
     lancer(["sudo", "wpa_cli", "-i", "wlan0", "reconfigure"])    # "wlan0" = la puce Wi-Fi du Raspberry
+    lancer(["sudo", "wpa_cli", "-i", "wlan0", "reconnect"])      # annule une éventuelle déconnexion faite avec deconnecter_wifi()
  
     # Étape 5 : attendre la connexion (15 essais toutes les 2 secondes = 30 secondes maximum)
     print("Connexion à", NOM_WIFI, "en cours...")
@@ -92,9 +102,33 @@ def connecter_wifi():
                    "(si le réseau a déjà été ajouté avec un mauvais mot de passe, corrigez-le dans "
                    + FICHIER_WIFI + ")")
  
+def deconnecter_wifi():
+    """Déconnecte le Raspberry du Wi-Fi. Renvoie (True/False, message à afficher).
+    Le réseau reste ENREGISTRÉ : le Raspberry s'y reconnectera au prochain démarrage,
+    ou quand on rappuie sur SE CONNECTER AU WI-FI."""
+    ancien = nom_reseau_actuel()
+    if ancien == "":
+        return True, "Déjà déconnecté du Wi-Fi"
+
+    # "disconnect" coupe la connexion ET empêche le Raspberry de se reconnecter tout seul
+    # (jusqu'au prochain démarrage ou jusqu'à connecter_wifi())
+    lancer(["sudo", "wpa_cli", "-i", "wlan0", "disconnect"])
+
+    # On attend que la connexion soit vraiment coupée (5 essais toutes les secondes = 5 secondes maximum)
+    print("Déconnexion de", ancien, "en cours...")
+    for seconde in range(5):
+        time.sleep(1)
+        if nom_reseau_actuel() == "":
+            return True, "Déconnecté de " + ancien
+
+    return False, "échec : le Raspberry est toujours connecté à " + nom_reseau_actuel()
+
 # ====================== PROGRAMME (quand on lance ce fichier seul) ======================
 # Cette partie ne s'exécute que si on lance ce fichier directement, pas quand
 # programme_blueconnect.py l'utilise.
 if __name__ == "__main__":
-    reussi, message = connecter_wifi()
+    if len(sys.argv) > 1 and sys.argv[1] == "deconnecter":    # python3 connexion_wifi.py deconnecter
+        reussi, message = deconnecter_wifi()
+    else:                                                    # python3 connexion_wifi.py
+        reussi, message = connecter_wifi()
     print(message)
