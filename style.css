@@ -73,27 +73,3 @@ footer { text-align: center; padding: 24px; color: var(--gris); font-size: .9rem
 /* ----- Cas particuliers ----- */
 .alerte { color: #c8412f; font-weight: 600; }   /* CO₂ trop élevé : rouge */
 .vide { color: var(--gris); padding: 24px; text-align: center; background: var(--blanc); border: 1px dashed var(--ligne); border-radius: 10px; }   /* "aucune mesure" */
-
-/* ----- Choix de la salle, de la date et de l'heure ----- */
-.filtres { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin-top: 16px; }
-.filtres label { display: flex; flex-direction: column; font-size: .85rem; color: var(--gris); gap: 2px; }
-.filtres select, .filtres input, .recherche select, .recherche input {
-  font: inherit; padding: 6px 10px; border: 1px solid var(--ligne); border-radius: 8px; background: var(--blanc); color: var(--texte);
-}
-button, .bouton {
-  font: inherit; padding: 6px 14px; border: 1px solid var(--texte); border-radius: 8px;
-  background: var(--texte); color: var(--blanc); cursor: pointer; text-decoration: none; display: inline-block;
-}
-.bouton.clair { background: var(--blanc); color: var(--texte); border-color: var(--ligne); }
-
-/* Bandeau affiché quand on regarde une date passée */
-.historique { margin-top: 16px; padding: 10px 14px; border-radius: 10px; background: #fff6e0; border: 1px solid #f0d58a; font-size: .95rem; }
-
-/* ----- Recherche par contexte ----- */
-.recherche { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 16px 0; }
-.recherche label { display: flex; flex-direction: column; font-size: .85rem; color: var(--gris); gap: 2px; }
-.resultats { list-style: none; padding: 0; margin: 16px 0 0; }
-.resultats li { background: var(--blanc); border: 1px solid var(--ligne); border-radius: 10px; margin-bottom: 8px; }
-.resultats a { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 14px; text-decoration: none; }
-.resultats a:hover { border-color: var(--texte); }
-.resultats small { display: block; }
