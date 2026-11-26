@@ -254,6 +254,8 @@ BOUTON = '#EEF0F3'    # fond des boutons
 VERT   = '#2e9e5b'    # bouton ENREGISTRER (fichier)
 BLEU   = '#2f7fb5'    # bouton SE CONNECTER AU WI-FI
 ROUGE  = '#c0392b'    # bouton SE DÉCONNECTER DU WI-FI
+TEXTE_CONNEXION    = "SE CONNECTER\nAU WI-FI"        # textes des boutons Wi-Fi (sur 2 lignes)
+TEXTE_DECONNEXION  = "SE DÉCONNECTER\nDU WI-FI"
 VIOLET = '#6a3fa0'    # bouton ENVOYER (base de données)
 POLICE = ('David', 14, 'bold')
 GROS   = ('David', 18, 'bold')
@@ -299,25 +301,31 @@ carte_mesures.grid(row=0, column=0, sticky="nsew", padx=(10, 5), pady=(10, 5))  
 def appui_wifi():
     """Appui sur SE CONNECTER AU WI-FI."""
     # on bloque les DEUX boutons Wi-Fi le temps de l'opération (on ne connecte pas et déconnecte pas en même temps)
-    bouton_wifi.configure(state=DISABLED, text="Connexion en cours...")
+    bouton_wifi.configure(state=DISABLED, text="Connexion\nen cours...")
     bouton_deconnexion.configure(state=DISABLED)
     threading.Thread(target=tache_wifi, daemon=True).start()              # on lance la tâche en arrière-plan
 
 def appui_deconnexion():
     """Appui sur SE DÉCONNECTER DU WI-FI."""
-    bouton_deconnexion.configure(state=DISABLED, text="Déconnexion en cours...")
+    bouton_deconnexion.configure(state=DISABLED, text="Déconnexion\nen cours...")
     bouton_wifi.configure(state=DISABLED)
     threading.Thread(target=tache_deconnexion, daemon=True).start()
 
 # Les éléments du bas sont placés en premier (side=BOTTOM), les mesures prennent la place restante.
-# Le premier placé est tout en bas : SE DÉCONNECTER, puis SE CONNECTER au-dessus.
-bouton_deconnexion = Button(zone_mesures, text="SE DÉCONNECTER DU WI-FI", font=('David', 13, 'bold'),
+# Les deux boutons Wi-Fi sont côte à côte dans une même barre. Sa hauteur est FIXE (60 pixels) :
+# le texte est sur 2 lignes, et on garde ainsi de la place pour les mesures au-dessus.
+barre_wifi = Frame(zone_mesures, bg=BLANC, height=60)
+barre_wifi.pack_propagate(False)
+barre_wifi.pack(side=BOTTOM, fill=X)
+barre_wifi.grid_columnconfigure((0, 1), weight=1, uniform="wifi")    # 2 colonnes de même largeur
+barre_wifi.grid_rowconfigure(0, weight=1)
+bouton_wifi = Button(barre_wifi, text=TEXTE_CONNEXION, font=('David', 11, 'bold'),
+                     bg=BLEU, fg=BLANC, activebackground='#25658f', relief=FLAT, bd=0, command=appui_wifi)
+bouton_wifi.grid(row=0, column=0, sticky="nsew", padx=(0, 2))
+bouton_deconnexion = Button(barre_wifi, text=TEXTE_DECONNEXION, font=('David', 11, 'bold'),
                             bg=ROUGE, fg=BLANC, activebackground='#962d22', relief=FLAT, bd=0,
                             command=appui_deconnexion)
-bouton_deconnexion.pack(side=BOTTOM, fill=X, ipady=3, pady=(4, 0))
-bouton_wifi = Button(zone_mesures, text="SE CONNECTER AU WI-FI", font=('David', 13, 'bold'),
-                     bg=BLEU, fg=BLANC, activebackground='#25658f', relief=FLAT, bd=0, command=appui_wifi)
-bouton_wifi.pack(side=BOTTOM, fill=X, ipady=3)
+bouton_deconnexion.grid(row=0, column=1, sticky="nsew", padx=(2, 0))
 Label(zone_mesures, textvariable=var_attente, font=('David', 11), bg=BLANC, fg=GRIS,
       anchor="w").pack(side=BOTTOM, fill=X, pady=(0, 4))                    # "Mesures en attente d'envoi : N"
 label_tous = Label(zone_mesures, text='En attente des données...', font=('David', 17),
@@ -535,8 +543,8 @@ def afficher_messages():
         while True:
             genre, texte = messages.get_nowait()          # prend un message (lève queue.Empty s'il n'y en a plus)
             if genre == "fin_wifi":                       # connexion ou déconnexion terminée : on réactive les 2 boutons
-                bouton_wifi.configure(state=NORMAL, text="SE CONNECTER AU WI-FI")
-                bouton_deconnexion.configure(state=NORMAL, text="SE DÉCONNECTER DU WI-FI")
+                bouton_wifi.configure(state=NORMAL, text=TEXTE_CONNEXION)
+                bouton_deconnexion.configure(state=NORMAL, text=TEXTE_DECONNEXION)
             elif genre == "fin_envoi":                    # l'envoi est terminé : on réactive son bouton
                 bouton_envoyer.configure(state=NORMAL, text="ENVOYER\n(à la base)")
             else:
