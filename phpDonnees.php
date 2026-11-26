@@ -1,14 +1,14 @@
 <?php
 // =====================================================================
-//  phpDonnees.php : les fonctions qui LISENT la base pour les pages web
-//  (à laisser dans le même dossier qu'avant : il va chercher ../config.php)
+//  includes/donnees.php : tout ce qui lit la base de données pour la page web
+//  (index.php appelle ces fonctions ; la connexion vient de config.php)
+//  Tables utilisées : eco3_zone, eco3_mesure, eco3_capteur,
+//                     eco3_actionneur, eco3_etat_actionneur, eco3_etat_actionneur2mesure
 // =====================================================================
-require_once __DIR__ . '/../config.php';
+require __DIR__ . '/../config.php';   // db(), fuseau horaire Europe/Paris
 
-// Dans la base, le type d'un capteur est écrit "Température", "Humidité"...
-// Les pages web utilisent des noms plus simples : "temperature", "humidite"...
-// Ce tableau fait la traduction (type dans eco3_capteur => nom utilisé ensuite).
-const TYPES_CAPTEURS = [
+// Type de capteur dans eco3_capteur  =>  clé utilisée par index.php
+const CHAMPS_CAPTEURS = [
   'Température' => 'temperature',
   'Humidité'    => 'humidite',
   'CO2'         => 'co2',
@@ -16,123 +16,146 @@ const TYPES_CAPTEURS = [
   'Luxmètre'    => 'luminosite',
 ];
 
-// 1) Liste des salles qui ont des mesures
-//    Renvoie [id_zone => nom], par exemple [3 => 'A203', 4 => 'C108']
+// Nom "générique" d'un équipement : son type (Fenêtre, Porte...) s'il existe, sinon son nom.
+const LIBELLE_EQUIPEMENT = "COALESCE(NULLIF(a.type, ''), a.nom)";
+
+// [id_zone => nom] des salles qui ont au moins une mesure.
+// (pour lister toutes les salles de la table, remplacez la requête par :
+//  SELECT id_zone, nom FROM eco3_zone WHERE etage IS NOT NULL ORDER BY nom)
 function salles(): array {
-  $sql = 'SELECT DISTINCT z.id_zone, z.nom
-          FROM eco3_zone z
-          JOIN eco3_mesure m ON m.id_zone = z.id_zone
-          ORDER BY z.nom';
-  return db()->query($sql)->fetchAll(PDO::FETCH_KEY_PAIR);
+  $q = db()->query('SELECT DISTINCT z.id_zone, z.nom
+                    FROM eco3_zone z JOIN eco3_mesure m ON m.id_zone = z.id_zone
+                    ORDER BY z.nom');
+  return array_column($q->fetchAll(PDO::FETCH_ASSOC), 'nom', 'id_zone');
 }
 
-// 2) Dernière valeur de chaque capteur d'une salle
-//    Renvoie par exemple ['temperature' => 21.5, 'co2' => 600, 'ts' => '2026-10-22 10:00:00']
-function derniere_mesure(int $zone): ?array {
-  // MAX(id_mesure) = la mesure la plus récente de chaque capteur dans la salle
-  $sql = 'SELECT c.type, m.valeur, m.instant
-          FROM eco3_mesure m
-          JOIN eco3_capteur c ON c.id_capteur = m.id_capteur
-          WHERE m.id_mesure IN (
-            SELECT MAX(id_mesure) FROM eco3_mesure WHERE id_zone = ? GROUP BY id_capteur
-          )';
-  $requete = db()->prepare($sql);
-  $requete->execute([$zone]);
+// Dernière mesure de la salle (au plus tard à $fin). Renvoie null s'il n'y en a pas.
+// Résultat : ['ts' => ..., 'temperature' => ..., 'humidite' => ..., 'co2' => ..., 'aqi' => ..., 'luminosite' => ..., 'personnes' => ...]
+function derniere_mesure(int $idZone, ?string $fin = null): ?array {
+  $sql = 'SELECT MAX(instant) FROM eco3_mesure WHERE id_zone = ?';
+  $par = [$idZone];
+  if ($fin !== null) { $sql .= ' AND instant <= ?'; $par[] = $fin; }
+  $q = db()->prepare($sql);
+  $q->execute($par);
+  $ts = $q->fetchColumn();
+  if (!$ts) { return null; }
 
-  $resultat = [];
-  foreach ($requete->fetchAll(PDO::FETCH_ASSOC) as $ligne) {
-    $nom = TYPES_CAPTEURS[$ligne['type']] ?? null;   // on traduit le type
-    if ($nom === null) {
-      continue;   // capteur inconnu de l'affichage (PM2.5, COVT...) : on l'ignore
-    }
-    $resultat[$nom] = $ligne['valeur'];   // ex : 'temperature' => 21.5
-    $resultat['ts'] = $ligne['instant'];  // date de la mesure
+  $q = db()->prepare('SELECT c.type, m.valeur, m.nb_personne
+                      FROM eco3_mesure m JOIN eco3_capteur c ON c.id_capteur = m.id_capteur
+                      WHERE m.id_zone = ? AND m.instant = ?');
+  $q->execute([$idZone, $ts]);
+  $res = ['ts' => $ts, 'personnes' => null];
+  foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $l) {
+    if (isset(CHAMPS_CAPTEURS[$l['type']])) { $res[CHAMPS_CAPTEURS[$l['type']]] = $l['valeur']; }
+    $res['personnes'] = $l['nb_personne'];
   }
-
-  if (count($resultat) == 0) {
-    return null;   // aucune mesure pour cette salle
-  }
-  return $resultat;
+  return $res;
 }
 
-// 3) Contexte de la dernière mesure d'une salle : nombre de personnes + état des équipements
-//    Renvoie par exemple ['personnes' => 24, 'equipements' => ['Fenêtre A203' => 'Fermée', 'Porte A203' => 'Ouverte']]
-function contexte(int $zone): array {
-  // La toute dernière mesure de la salle (on en tire le nombre de personnes)
-  $requete = db()->prepare('SELECT id_mesure, nb_personne FROM eco3_mesure
-                            WHERE id_zone = ? ORDER BY instant DESC, id_mesure DESC LIMIT 1');
-  $requete->execute([$zone]);
-  $mesure = $requete->fetch(PDO::FETCH_ASSOC);
-  if (!$mesure) {
-    return ['personnes' => null, 'equipements' => []];
+// Historique pour les courbes : les mesures des $h dernières heures avant $fin (maintenant si null).
+function serie(int $idZone, int $h, ?string $fin = null): array {
+  $fin   = $fin ?? date('Y-m-d H:i:s');
+  $debut = date('Y-m-d H:i:s', strtotime($fin) - $h * 3600);
+  $q = db()->prepare('SELECT m.instant, c.type, m.valeur
+                      FROM eco3_mesure m JOIN eco3_capteur c ON c.id_capteur = m.id_capteur
+                      WHERE m.id_zone = ? AND m.instant BETWEEN ? AND ?
+                      ORDER BY m.instant');
+  $q->execute([$idZone, $debut, $fin]);
+  $lignes = [];
+  foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $l) {
+    if (!isset(CHAMPS_CAPTEURS[$l['type']])) { continue; }
+    $lignes[$l['instant']]['ts'] = $l['instant'];
+    $lignes[$l['instant']][CHAMPS_CAPTEURS[$l['type']]] = $l['valeur'];
   }
+  return array_values($lignes);
+}
 
-  // L'état des équipements au moment de cette mesure (table de liaison eco3_etat_actionneur2mesure)
-  $requete = db()->prepare('SELECT a.nom, e.etat
-                            FROM eco3_etat_actionneur2mesure l
-                            JOIN eco3_etat_actionneur e ON e.id_etat = l.id_etat
-                            JOIN eco3_actionneur a ON a.id_actionneur = e.id_actionneur
-                            WHERE l.id_mesure = ?
-                            ORDER BY a.nom');
-  $requete->execute([$mesure['id_mesure']]);
+// Contexte d'une mesure : nombre de personnes et état des équipements (à l'instant $ts, ou le plus récent).
+function contexte(int $idZone, ?string $ts = null): array {
+  if ($ts === null) {
+    $q = db()->prepare('SELECT MAX(instant) FROM eco3_mesure WHERE id_zone = ?');
+    $q->execute([$idZone]);
+    $ts = $q->fetchColumn();
+  }
+  $q = db()->prepare('SELECT nb_personne FROM eco3_mesure WHERE id_zone = ? AND instant = ? LIMIT 1');
+  $q->execute([$idZone, $ts]);
+  $pers = $q->fetchColumn();
 
+  $q = db()->prepare('SELECT DISTINCT ' . LIBELLE_EQUIPEMENT . ' AS equipement, e.etat
+                      FROM eco3_mesure m
+                      JOIN eco3_etat_actionneur2mesure l ON l.id_mesure = m.id_mesure
+                      JOIN eco3_etat_actionneur e ON e.id_etat = l.id_etat
+                      JOIN eco3_actionneur a ON a.id_actionneur = e.id_actionneur
+                      WHERE m.id_zone = ? AND m.instant = ?
+                      ORDER BY equipement');
+  $q->execute([$idZone, $ts]);
   return [
-    'personnes'   => $mesure['nb_personne'],
-    'equipements' => $requete->fetchAll(PDO::FETCH_KEY_PAIR),
+    'personnes'   => $pers === false ? null : $pers,
+    'equipements' => array_column($q->fetchAll(PDO::FETCH_ASSOC), 'etat', 'equipement'),
   ];
 }
 
-// 4) Historique d'une salle sur les X dernières heures (environ 120 points maximum)
-function serie(int $zone, int $heures): array {
-  // Durée (en secondes) regroupée dans un seul point de la courbe, 60 s minimum
-  $pas = intdiv($heures * 3600, 120);
-  if ($pas < 60) {
-    $pas = 60;
-  }
-
-  // Moyenne des valeurs de chaque type dans chaque tranche de temps.
-  // CASE WHEN met chaque type de capteur dans sa propre colonne.
-  $sql = "SELECT
-            FROM_UNIXTIME(FLOOR(UNIX_TIMESTAMP(m.instant) / $pas) * $pas) AS t,
-            AVG(CASE WHEN c.type = 'Température' THEN m.valeur END) AS temperature,
-            AVG(CASE WHEN c.type = 'Humidité'    THEN m.valeur END) AS humidite,
-            AVG(CASE WHEN c.type = 'CO2'         THEN m.valeur END) AS co2,
-            AVG(CASE WHEN c.type = 'Luxmètre'    THEN m.valeur END) AS luminosite
-          FROM eco3_mesure m
-          JOIN eco3_capteur c ON c.id_capteur = m.id_capteur
-          WHERE m.id_zone = ?
-            AND m.instant >= DATE_SUB(NOW(), INTERVAL ? HOUR)
-          GROUP BY t
-          ORDER BY t";
-  $requete = db()->prepare($sql);
-  $requete->execute([$zone, $heures]);
-  return $requete->fetchAll(PDO::FETCH_ASSOC);
+// Équipements et états connus dans la base : ['Fenêtre' => ['Ouverte', 'Fermée'], ...]
+function equipements_possibles(): array {
+  $q = db()->query('SELECT DISTINCT ' . LIBELLE_EQUIPEMENT . ' AS equipement, e.etat
+                    FROM eco3_actionneur a JOIN eco3_etat_actionneur e ON e.id_actionneur = a.id_actionneur
+                    ORDER BY equipement, e.etat');
+  $res = [];
+  foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $l) { $res[$l['equipement']][] = $l['etat']; }
+  return $res;
 }
 
-// 5) Dessine une courbe SVG à partir d'une liste de valeurs
+// Salles dont une mesure correspond au contexte demandé (le même jour si $date est donné).
+// Pour chaque salle : sa mesure la plus récente qui correspond.
+function salles_par_contexte(array $filtres, ?string $date = null): array {
+  $where = []; $par = [];
+  if ($date !== null) {
+    $where[] = 'm.instant >= ? AND m.instant < ?';
+    $par[] = $date . ' 00:00:00';
+    $par[] = date('Y-m-d', strtotime($date . ' +1 day')) . ' 00:00:00';
+  }
+  if (($filtres['personnes'] ?? null) !== null) {
+    $where[] = 'm.nb_personne = ?';
+    $par[] = (int)$filtres['personnes'];
+  }
+  foreach (($filtres['equipements'] ?? []) as $equipement => $etat) {
+    $where[] = 'EXISTS (SELECT 1 FROM eco3_etat_actionneur2mesure l
+                        JOIN eco3_etat_actionneur e ON e.id_etat = l.id_etat
+                        JOIN eco3_actionneur a ON a.id_actionneur = e.id_actionneur
+                        WHERE l.id_mesure = m.id_mesure AND ' . LIBELLE_EQUIPEMENT . ' = ? AND e.etat = ?)';
+    $par[] = $equipement;
+    $par[] = $etat;
+  }
+  $sql = 'SELECT z.id_zone, z.nom, MAX(m.instant) AS ts
+          FROM eco3_mesure m JOIN eco3_zone z ON z.id_zone = m.id_zone'
+       . ($where ? ' WHERE ' . implode(' AND ', $where) : '')
+       . ' GROUP BY z.id_zone, z.nom ORDER BY z.nom LIMIT 50';
+  $q = db()->prepare($sql);
+  $q->execute($par);
+
+  $res = [];
+  foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $l) {
+    $c = contexte((int)$l['id_zone'], $l['ts']);
+    $res[] = ['id' => (int)$l['id_zone'], 'nom' => $l['nom'], 'ts' => $l['ts'],
+              'personnes' => $c['personnes'], 'equipements' => $c['equipements']];
+  }
+  return $res;
+}
+
+// Dessine une courbe en SVG à partir d'une liste de valeurs (couleur = celle de la section, via currentColor).
 function courbe_svg(array $valeurs): string {
-  $nombre = count($valeurs);
-  if ($nombre < 2) {
-    return '';   // pas assez de points pour tracer une ligne
-  }
-
+  $valeurs = array_values($valeurs);
+  if (count($valeurs) === 1) { $valeurs[] = $valeurs[0]; }   // une seule mesure : trait horizontal
+  $n = count($valeurs);
   $min = min($valeurs);
-  $ecart = max($valeurs) - $min;
-  if ($ecart == 0) {
-    $ecart = 1;  // évite une division par zéro si toutes les valeurs sont égales
-  }
-
-  // Chaque valeur devient un point "x,y" dans un cadre de 300 x 100
+  $ecart = (max($valeurs) - $min) ?: 1;
   $points = [];
-  $i = 0;
-  foreach ($valeurs as $valeur) {
-    $x = $i / ($nombre - 1) * 300;
-    $y = 90 - ($valeur - $min) / $ecart * 80;
-    $points[] = round($x, 1) . ',' . round($y, 1);
-    $i++;
+  foreach ($valeurs as $i => $v) {
+    $x = round($i / ($n - 1) * 300, 1);
+    $y = round(95 - (($v - $min) / $ecart) * 90, 1);
+    $points[] = "$x,$y";
   }
-
-  return '<svg viewBox="0 0 300 100" preserveAspectRatio="none">'
-       . '<polyline points="' . implode(' ', $points) . '" fill="none" stroke="currentColor" '
-       . 'stroke-width="2" vector-effect="non-scaling-stroke"/></svg>';
+  return '<svg viewBox="0 0 300 100" preserveAspectRatio="none" role="img" aria-label="courbe">'
+       . '<polyline fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" points="'
+       . implode(' ', $points) . '"/></svg>';
 }
